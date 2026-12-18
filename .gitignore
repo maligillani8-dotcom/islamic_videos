@@ -1,0 +1,10 @@
+# TikTok لاگ اِن سیشن (کوکیز): کبھی GitHub پر نہ جائے
+tiktok_profile/
+# مقامی ریکارڈ
+uploaded.json
+needs_check.json
+# ویڈیو فائلیں (بڑی ہوتی ہیں): صرف README.txt ریپو میں رہے
+videos/*
+!videos/README.txt
+__pycache__/
+*.pyc

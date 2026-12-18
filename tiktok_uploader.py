@@ -5,9 +5,11 @@
 - کیپشن خود بناتا ہے
 - ایک بار چلانے پر ایک ویڈیو اپلوڈ کرتا ہے
 
-پہلی بار:   python tiktok_uploader.py --login
-روزانہ:     python tiktok_uploader.py
+پہلی بار:        python tiktok_uploader.py --login
+ٹیسٹ (پوسٹ نہیں): python tiktok_uploader.py            (اگلی ویڈیو اور کیپشن دکھاتا ہے، TikTok نہیں کھولتا)
+اصل پوسٹ:        python tiktok_uploader.py --post
 """
+import os
 import re
 import sys
 import json
@@ -16,10 +18,12 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 # ---------------- ترتیبات ----------------
-VIDEO_DIR = Path(r"C:\Users\hp\Videos\4K Video Downloader+")
 BASE = Path(__file__).parent
+# ویڈیوز اس فولڈر میں رکھیں (ریپو کے اندر `videos/`)۔ کہیں اور رکھنی ہوں تو TIKTOK_VIDEO_DIR سیٹ کریں۔
+VIDEO_DIR = Path(os.environ.get("TIKTOK_VIDEO_DIR") or BASE / "videos")
 PROFILE_DIR = BASE / "tiktok_profile"      # لاگ اِن سیشن یہاں محفوظ رہے گا
 LOG_FILE = BASE / "uploaded.json"          # اپلوڈ ہو چکی ویڈیوز کا ریکارڈ
+CHECK_FILE = BASE / "needs_check.json"     # وہ ویڈیوز جن کی کامیابی کی تصدیق نہیں ہوئی (ہاتھ سے دیکھیں)
 UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload?lang=en"
 EXTS = {".mp4", ".mov", ".mkv", ".webm"}
 
@@ -32,33 +36,61 @@ CAPTION_TEMPLATE = (
 # -----------------------------------------
 
 DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+# نام میں یہ عدد قسط نہیں: 4K، 1080p، 720p، 60fps، سال وغیرہ
+NOISE = re.compile(r"(?i)\b(?:\d+k|\d{3,4}p|\d+fps|(?:19|20)\d{2})\b")
 
 
 def episode_number(name: str):
+    """ترتیب: 'نمبر N' / 'قسط N' / 'episode N' / 'ep N' -> نام کے شروع کا عدد -> کوئی نہیں (ویڈیو چھوڑ دی جاتی ہے)۔"""
     name = name.translate(DIGITS)
-    m = re.search(r"نمبر\s*(\d+)", name) or re.search(r"(\d+)", name)
+    m = (re.search(r"(?:نمبر|قسط)\s*[:\-_]?\s*(\d+)", name)
+         or re.search(r"(?i)\b(?:episode|ep|part)[\s._\-]*(\d+)", name))
+    if m:
+        return int(m.group(1))
+    m = re.match(r"\s*(\d+)(?!\d*[kKpP])", NOISE.sub(" ", name))
     return int(m.group(1)) if m else None
 
 
-def load_log():
-    if LOG_FILE.exists():
-        return json.loads(LOG_FILE.read_text(encoding="utf-8"))
+def _load_list(path):
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
     return []
 
 
+def _save_list(path, items):
+    path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_log():
+    return _load_list(LOG_FILE)
+
+
 def save_log(items):
-    LOG_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    _save_list(LOG_FILE, items)
 
 
 def next_video():
+    if not VIDEO_DIR.is_dir():
+        VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+        print(f"ویڈیو فولڈر نہیں تھا، بنا دیا گیا: {VIDEO_DIR}\nاپنی ویڈیوز اس میں رکھیں۔")
+        return None, None
     done = set(load_log())
+    pending = set(_load_list(CHECK_FILE))
     files = []
-    for f in VIDEO_DIR.iterdir():
-        if f.suffix.lower() in EXTS and f.name not in done:
-            n = episode_number(f.stem)
-            if n is not None:
-                files.append((n, f))
+    for f in sorted(VIDEO_DIR.iterdir()):
+        if f.suffix.lower() not in EXTS or f.name in done:
+            continue
+        if f.name in pending:
+            print(f"چھوڑ دی (تصدیق باقی ہے، TikTok Studio میں دیکھیں): {f.name}")
+            continue
+        n = episode_number(f.stem)
+        if n is None:
+            print(f"چھوڑ دی (نام میں قسط نمبر نہیں ملا): {f.name}\n   مثال: قسط 3.mp4  یا  episode 3.mp4")
+            continue
+        files.append((n, f))
     files.sort(key=lambda x: x[0])
+    if len({n for n, _ in files}) != len(files):
+        print("خبردار: دو ویڈیوز کا قسط نمبر ایک ہی ہے، نام ٹھیک کر لیں۔")
     return files[0] if files else (None, None)
 
 
@@ -121,6 +153,8 @@ def upload(n, video: Path):
             return False
 
         page.wait_for_timeout(2000)
+        # بٹن دبانے سے پہلے درج کر لیں: تصدیق نہ ہوئی تو یہی ویڈیو دوبارہ پوسٹ نہ ہو
+        _save_list(CHECK_FILE, _load_list(CHECK_FILE) + [video.name])
         post_btn.click()
 
         # اگر "Post now" کا ڈائیلاگ آئے
@@ -142,6 +176,8 @@ def upload(n, video: Path):
                 pass
 
         ctx.close()
+        if ok:
+            _save_list(CHECK_FILE, [x for x in _load_list(CHECK_FILE) if x != video.name])
         return ok
 
 
@@ -155,13 +191,21 @@ def main():
         print("کوئی نئی ویڈیو نہیں ملی۔")
         return
 
+    if "--post" not in sys.argv:
+        print("ٹیسٹ (کچھ پوسٹ نہیں ہوا)۔ اگلی ویڈیو:")
+        print(f"   قسط {n}  ->  {video.name}  ({video.stat().st_size / 1_048_576:.1f} MB)")
+        print("   کیپشن:\n" + "\n".join("      " + ln for ln in CAPTION_TEMPLATE.format(n=n).split("\n")))
+        print("\nاصل پوسٹ کے لیے:  python tiktok_uploader.py --post")
+        return
+
     if upload(n, video):
         log = load_log()
         log.append(video.name)
         save_log(log)
         print(f"کامیاب: قسط {n} اپلوڈ ہو گئی۔")
     else:
-        print("اپلوڈ کامیاب نہیں ہوا۔ ریکارڈ میں درج نہیں کیا گیا، اگلی بار دوبارہ کوشش ہو گی۔")
+        print("کامیابی کی تصدیق نہیں ہوئی۔ ویڈیو ممکن ہے پوسٹ ہو گئی ہو: TikTok Studio میں دیکھیں۔\n"
+              f"دہرا پوسٹ روکنے کے لیے اسے {CHECK_FILE.name} میں رکھا گیا ہے؛ پوسٹ نہ ہوئی ہو تو وہاں سے نام ہٹا دیں۔")
 
 
 if __name__ == "__main__":
