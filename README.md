@@ -39,5 +39,5 @@ python make_vertical.py --video clip.mp4 --top top.jpg --bottom bottom.jpg --srt
 
 ## نوٹ
 - `tiktok_profile/` میں آپ کا لاگ اِن سیشن ہوتا ہے، اسے GitHub پر کبھی نہ ڈالیں (`.gitignore` میں شامل ہے)
-- اگر پوسٹ کی تصدیق نہ ہو تو ویڈیو `needs_check.json` میں رکھی جاتی ہے تاکہ دوبارہ پوسٹ نہ ہو؛ TikTok Studio میں دیکھ کر فیصلہ کریں۔۔
+- اگر پوسٹ کی تصدیق نہ ہو تو ویڈیو `needs_check.json` میں رکھی جاتی ہے تاکہ دوبارہ پوسٹ نہ ہو؛ TikTok Studio میں دیکھ کر فیصلہ کریں۔
 - صرف وہی ویڈیوز اپلوڈ کریں جن کے حقوق آپ کے پاس ہوں۔
